@@ -5014,7 +5014,7 @@ $("#prodSum").addEventListener("click", e => {
   if (e.target.closest("[data-ps-xl]") && psLast) {
     if (typeof XLSX === "undefined") { toast("Excel yozuvchi yuklanmadi"); return; }
     const L = psLast, wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, buildCalcSheet([{ firm: L.firm, items: L.items, pays: L.pays, carry: L.carry, sub: [L.where && "📍 " + L.where, L.cur && "joriy davr"].filter(Boolean).join(" · ") }]), "Hisob-kitob");
+    XLSX.utils.book_append_sheet(wb, buildCalcSheet([{ firm: L.firm, items: L.items, pays: L.pays, carry: L.carry, sub: [L.where && "📍 " + L.where, L.cur && "joriy davr"].filter(Boolean).join(" · ") }]), "Jami");
     saveFile(`${safeName(L.firm)} hisob-kitob.xlsx`, xlsxBytes(wb), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"); toast("Excel fayl yuklab olindi"); return;
   }
   const g = e.target.closest("[data-ps-goto]"); if (g) { accSite = g.dataset.psGoto; prodSumSite = "cur"; pendingPayDel = null; renderAccounts(); return; }
@@ -5949,7 +5949,7 @@ function buildFirmSheet(firm, items, opts = {}){
   if (anyPhoto) for (let i = 0; i <= r; i++) if (!rowH[i]) rowH[i] = { hpt: i >= firstData && i < firstData + groups.length ? 18 : 20 };
   ws["!rows"] = rowH;
   ws["!rows"][1] = { hpt: 18 }; ws["!rows"][2] = { hpt: 9 }; ws["!rows"][3] = { hpt: twoRow ? 24 : 36 }; if (twoRow) ws["!rows"][4] = { hpt: 24 };
-  return { ws, prods, totals, prices, sums, all, paid, anchors };
+  return { ws, prods, totals, prices, sums, all, paid, anchors, rTot, P0 };
 }
 // «Hisob-kitob» varag'i: har bir firma uchun Mahsulot | Jami soni | Narxi | Summasi, JAMI summa, To'lovlar, Jami to'langan, Qolgan qarz
 function buildCalcSheet(blocks){
@@ -5977,15 +5977,21 @@ function buildCalcSheet(blocks){
   blocks.forEach((b, bi) => {
     if (bi) r += 2;
     const { lines, tot } = calcLines(b.firm, b.items);
-    put(r, 0, { t: "s", v: `${String(b.firm || "Firma ko'rsatilmagan").trim()} — hisob-kitob`, s: st.title }); merges.push({ s: { r, c: 0 }, e: { r, c: 4 } }); rowsH[r] = { hpt: 22 }; r++;
-    if (b.sub) { put(r, 0, { t: "s", v: b.sub, s: st.sub }); merges.push({ s: { r, c: 0 }, e: { r, c: 4 } }); r++; }
+    put(r, 0, { t: "s", v: `${String(b.firm || "Firma ko'rsatilmagan").trim()} — jami hisob`, s: st.title }); merges.push({ s: { r, c: 0 }, e: { r, c: 4 } }); rowsH[r] = { hpt: 22 }; r++;
+    const ds = b.items.map(x => x.date).filter(Boolean).sort(), davr = ds.length ? `Davr: ${fmtDate(ds[0])} dan ${fmtDate(ds[ds.length - 1])} gacha` : "";
+    const sub = [davr, b.sub].filter(Boolean).join(" · ");
+    if (sub) { put(r, 0, { t: "s", v: sub, s: st.sub }); merges.push({ s: { r, c: 0 }, e: { r, c: 4 } }); r++; }
+    r++;
     ["№", "Mahsulot", "Jami soni", "Narxi (so'm)", "Summasi (so'm)"].forEach((h, c) => put(r, c, { t: "s", v: h, s: st.head })); rowsH[r] = { hpt: 22 }; r++;
     const f0 = r;
     lines.forEach((x, i) => {
       put(r, 0, { t: "n", v: i + 1, s: st.no });
-      put(r, 1, { t: "s", v: x.name + (x.price === null ? " (narxsiz)" : ""), s: st.txt });
-      put(r, 2, { t: "n", v: Math.round(x.qty * 100) / 100, s: st.qty });
-      if (x.price === null) { put(r, 3, { t: "s", v: "", s: st.nop }); put(r, 4, { t: "s", v: "-", s: st.dash }); }
+      put(r, 1, { t: "s", v: x.name, s: st.txt });
+      // Jami soni firma varag'idagi «Jami soni» qatoridan olinadi (mahsulotning bitta narxi bo'lsa) — u yerda o'zgartirilsa bu yer ham o'zgaradi
+      const pj = b.link ? b.link.prods.findIndex(p => same(p, x.name)) : -1, one = pj >= 0 && lines.filter(y => same(y.name, x.name)).length === 1;
+      put(r, 2, one ? { t: "n", f: `'${b.link.sheet.replace(/'/g, "''")}'!${addr(b.link.rTot, b.link.P0 + pj)}`, v: Math.round(x.qty * 100) / 100, s: st.qty } : { t: "n", v: Math.round(x.qty * 100) / 100, s: st.qty });
+      // narx yozilmagan bo'lsa sariq katak — Excel'da narx yozilsa summa o'zi hisoblanadi
+      if (x.price === null) { put(r, 3, { t: "s", v: "", s: st.nop }); put(r, 4, { t: "s", f: `IF(${addr(r, 3)}="","-",${addr(r, 2)}*${addr(r, 3)})`, v: "-", s: st.sum }); }
       else {
         put(r, 3, { t: "n", v: x.price, s: st.price });
         // summa yuk xatlaridagi summaga teng bo'lsa formula (soni × narxi), aks holda yozilgan summa
@@ -6159,17 +6165,21 @@ async function ensurePerm(){
 }
 function workbookOf(items, opts = {}){
   const firms = [...new Map(items.map(r => [String(r.firm || "").trim().toLowerCase(), String(r.firm || "").trim()])).values()].sort((a, b) => a.localeCompare(b));
-  const wb = XLSX.utils.book_new(), used = new Set(), perFirm = [], anchors = [];
+  const wb = XLSX.utils.book_new(), used = new Set(), perFirm = [], anchors = [], links = [];
   firms.forEach(f => {
-    const res = buildFirmSheet(f, items.filter(r => same(r.firm, f)), opts);
+    const res = buildFirmSheet(f, items.filter(r => same(r.firm, f)), opts), sheet = sheetNameOf(f || "Firmasiz", used);
     anchors.push(res.anchors || []);
-    XLSX.utils.book_append_sheet(wb, res.ws, sheetNameOf(f || "Firmasiz", used));
+    XLSX.utils.book_append_sheet(wb, res.ws, sheet);
+    links.push({ sheet, prods: res.prods, rTot: res.rTot, P0: res.P0 });
     perFirm.push({ firm: f || "Firma ko'rsatilmagan", ...res });
   });
   if (firms.length > 1) { XLSX.utils.book_append_sheet(wb, buildSummarySheet(perFirm), sheetNameOf("Jami", used)); anchors.push([]); }
   if (items.some(r => r.product)) {
-    const blocks = firms.map(f => ({ firm: f, items: items.filter(r => same(r.firm, f)), pays: opts.noPays ? null : pays.filter(p => same(p.firm, f)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.at || "").localeCompare(b.at || "")) }));
-    XLSX.utils.book_append_sheet(wb, buildCalcSheet(blocks), sheetNameOf("Hisob-kitob", used)); anchors.push([]);
+    const blocks = firms.map((f, i) => ({ firm: f, link: links[i], items: items.filter(r => same(r.firm, f)), pays: opts.noPays ? null : pays.filter(p => same(p.firm, f)).sort((a, b) => (a.date || "").localeCompare(b.date || "") || (a.at || "").localeCompare(b.at || "")) }));
+    // bitta firma: «Jami» varag'i birinchi turadi; bir nechta firma: «Jami» (firmalar ro'yxati) bor, bu «Hisob-kitob» bo'ladi
+    const nm = sheetNameOf(firms.length === 1 ? "Jami" : "Hisob-kitob", used);
+    XLSX.utils.book_append_sheet(wb, buildCalcSheet(blocks), nm);
+    if (firms.length === 1) { wb.SheetNames = [nm, ...wb.SheetNames.filter(x => x !== nm)]; anchors.unshift([]); } else anchors.push([]);
   }
   const fs = opts.fares && PRIV() ? buildFareSheet(items) : null;
   if (fs) { XLSX.utils.book_append_sheet(wb, fs, sheetNameOf("Yo'lkira", used)); anchors.push([]); }
