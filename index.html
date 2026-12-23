@@ -655,6 +655,7 @@ body.viewing [data-pdel], body.viewing #fsBar, body.viewing #restoreBtn{display:
 .st-rval{white-space:nowrap}
 .st-tbl{margin-top:4px}
 .st-tbl td,.st-tbl th{white-space:nowrap}
+.st-q{display:block;font-size:12px;color:var(--muted)}
 .st-empty{padding:18px 0}
 @media (max-width:640px){.st-rrow{grid-template-columns:1fr auto}.st-rbar{grid-column:1/-1;order:3}}
 .head-right,.me-box{max-width:100%;min-width:0}
@@ -7554,17 +7555,20 @@ function stSingle(rows, months){
   const top = [...list].sort((a, b) => b.ts - a.ts)[0];
   const dimName = { product: "Mahsulotlar", firm: "Xaridor firmalar", site: "Obyektlar" }[dim] || "Mahsulotlar";
   const dim1 = { product: "Mahsulot", firm: "Xaridor firma", site: "Obyekt" }[dim] || "Mahsulot";
+  // mahsulot bo'yicha summa bilan birga miqdor ham ko'rsatiladi (firma va obyektda birliklar aralash — qo'shilmaydi)
+  const withQty = !qtyMode && dim === "product";
+  const qtyTxt = (it, q) => `${fmt(q)}${it.unit ? " " + it.unit : ""}`;
   let html = `<div class="st-kpis">
     <div class="st-kpi"><span>Jami savdo</span><b class="num">${fmt(total)}</b><small>so'm</small></div>
     <div class="st-kpi"><span>Yuk xatlari</span><b class="num">${fmt(wbs)}</b><small>ta</small></div>
     <div class="st-kpi"><span>O'rtacha oyiga</span><b class="num">${stCompact(total / active)}</b><small>so'm (savdo bo'lgan oylar)</small></div>
-    <div class="st-kpi"><span>${dim === "product" ? "Eng ko'p sotilgan" : dim === "site" ? "Eng katta obyekt" : "Eng katta xaridor"}</span><b class="st-kpi-t">${esc(top ? top.name : "—")}</b><small>${top ? stCompact(top.ts) + " so'm" : ""}</small></div></div>
+    <div class="st-kpi"><span>${dim === "product" ? "Eng ko'p sotilgan" : dim === "site" ? "Eng katta obyekt" : "Eng katta xaridor"}</span><b class="st-kpi-t">${esc(top ? top.name : "—")}</b><small>${top ? (withQty ? esc(qtyTxt(top, top.tq)) + " · " : "") + stCompact(top.ts) + " so'm" : ""}</small></div></div>
     <figure class="st-fig"><figcaption>${stPieMode() ? "Oylar bo'yicha savdo ulushi" : "Oyma-oy jami savdo, so'm"}</figcaption><div class="st-chart" id="stC1"></div></figure>`;
-  if (!qtyMode) html += `<figure class="st-fig"><figcaption>${dimName} bo'yicha${stPieMode() ? " — ulushi" : ", so'm"}</figcaption><div class="st-legend" id="stL2"></div><div class="st-chart" id="stC2"></div></figure>`;
+  if (!qtyMode) html += `<figure class="st-fig"><figcaption>${dimName} bo'yicha${stPieMode() ? " — ulushi" : ", so'm"}${withQty ? " (miqdori pastdagi jadvalda)" : ""}</figcaption><div class="st-legend" id="stL2"></div><div class="st-chart" id="stC2"></div></figure>`;
   else html += `<figure class="st-fig"><figcaption>Mahsulotlar bo'yicha miqdor — har biri o'z birligida</figcaption><div class="st-multi" id="stC2"></div></figure>`;
   html += `<div class="tbl st-tbl"><table><thead><tr><th>${dim1}</th>${qtyMode ? "<th>Birlik</th>" : ""}${months.map(m => `<th class="r">${stM(m)}</th>`).join("")}<th class="r">Jami</th><th class="r">${qtyMode ? "Summadagi ulushi" : "Ulushi"}</th></tr></thead><tbody>${list.map(it => {
     const v = m => qtyMode ? it.qty[m] || 0 : it.sum[m] || 0, t = qtyMode ? it.tq : it.ts;
-    return `<tr><td>${esc(it.name)}</td>${qtyMode ? `<td>${esc(it.unit)}</td>` : ""}${months.map(m => `<td class="r num">${v(m) ? fmt(v(m)) : "—"}</td>`).join("")}<td class="r num"><b>${fmt(t)}</b></td><td class="r num">${total && !qtyMode ? (it.ts / total * 100).toFixed(1).replace(".", ",") + "%" : qtyMode && total ? (it.ts / total * 100).toFixed(1).replace(".", ",") + "%" : "—"}</td></tr>`; }).join("")}</tbody>
+    return `<tr><td>${esc(it.name)}</td>${qtyMode ? `<td>${esc(it.unit)}</td>` : ""}${months.map(m => `<td class="r num">${v(m) ? fmt(v(m)) : "—"}${withQty && it.qty[m] ? `<span class="st-q">${esc(qtyTxt(it, it.qty[m]))}</span>` : ""}</td>`).join("")}<td class="r num"><b>${fmt(t)}</b>${withQty ? `<span class="st-q">${esc(qtyTxt(it, it.tq))}</span>` : ""}</td><td class="r num">${total && !qtyMode ? (it.ts / total * 100).toFixed(1).replace(".", ",") + "%" : qtyMode && total ? (it.ts / total * 100).toFixed(1).replace(".", ",") + "%" : "—"}</td></tr>`; }).join("")}</tbody>
     ${qtyMode ? "" : `<tfoot><tr><td>JAMI</td>${months.map((m, i) => `<td class="r num">${totM[i] ? fmt(totM[i]) : "—"}</td>`).join("")}<td class="r num">${fmt(total)}</td><td class="r num">100%</td></tr></tfoot>`}</table></div>`;
   $("#stBody").innerHTML = html;
   const ramp = stRamp(months.length);
@@ -7587,7 +7591,9 @@ function stSingle(rows, months){
   }
   stView = { title: `${dimName} — ${qtyMode ? "miqdor" : "summa"}`, head: [dim1, ...(qtyMode ? ["Birlik"] : []), ...months.map(stMFull), "Jami"],
     rows: [...list.map(it => [it.name, ...(qtyMode ? [it.unit] : []), ...months.map(m => qtyMode ? it.qty[m] || 0 : it.sum[m] || 0), qtyMode ? it.tq : it.ts]),
-      ...(qtyMode ? [] : [["JAMI", ...totM, total], ["Yuk xatlari (ta)", ...wbM, wbs]])], chart };
+      ...(qtyMode ? [] : [["JAMI", ...totM, total], ["Yuk xatlari (ta)", ...wbM, wbs]]),
+      ...(withQty ? [[], ["MIQDORI"], ["Mahsulot (birligi)", ...months.map(stMFull), "Jami"],
+        ...list.map(it => [it.unit ? `${it.name} (${it.unit})` : it.name, ...months.map(m => it.qty[m] || 0), it.tq])] : [])], chart };
 }
 
 // ---- barcha korxonalarni solishtirish (faqat bosh admin)
@@ -7715,7 +7721,7 @@ $("#stXl").addEventListener("click", async () => {
   const aoa = [[stView.title + ` (${period})`], [], stView.head, ...stView.rows];
   const ws = XLSX.utils.aoa_to_sheet(aoa);
   ws["!cols"] = stView.head.map((h, i) => ({ wch: i === 0 ? 34 : 15 }));
-  Object.keys(ws).forEach(k => { if (k[0] !== "!" && typeof ws[k].v === "number") ws[k].z = "#,##0"; });
+  Object.keys(ws).forEach(k => { if (k[0] !== "!" && typeof ws[k].v === "number") ws[k].z = Number.isInteger(ws[k].v) ? "#,##0" : "#,##0.##"; });
   const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, "Statistika");
   let out = new Uint8Array(XLSX.write(wb, { bookType: "xlsx", type: "array" }));
   if (stView.chart) {
