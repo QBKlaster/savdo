@@ -234,6 +234,8 @@ button.sm.danger:hover{background:color-mix(in srgb,var(--danger) 10%,transparen
 .wb-slogan{font-size:calc(9pt*var(--g-head,1));color:#333;margin-top:.5mm}
 .wb-contacts{display:flex;flex-wrap:wrap;gap:.5mm 5mm;font-size:calc(9pt*var(--g-head,1));color:#222;margin-top:1mm}
 .wb-titlebar{text-align:center;padding-top:1mm}
+.wb-vz{display:inline-block;margin-top:1.5mm;border:2px solid #111;color:#111;padding:.6mm 4mm;font-size:calc(11pt*var(--g-req,1));font-weight:700;letter-spacing:.12em}
+.vz{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:5px}
 .wb-tline{display:flex;justify-content:center;align-items:baseline;flex-wrap:wrap;gap:2mm 6mm}
 .wb-title{font-size:calc(18pt*var(--g-title,var(--r)));font-weight:700;letter-spacing:.2em;line-height:1}
 .wb-tno{font-size:calc(18pt*var(--g-title,var(--r)));font-weight:700;line-height:1;white-space:nowrap}
@@ -1228,6 +1230,7 @@ body.side-single .side-h::after{display:none}
       <div class="f c3 money priv-only"><label for="fFare">Haydovchi yo'lkirasi, so'm <span style="font-weight:400;opacity:.7">— ixtiyoriy</span></label><input id="fFare" class="num" inputmode="decimal" placeholder="yetkazish bizdan bo'lsa"></div>
       <div class="f c3"><label for="fPay">Qaysi hisobdan ayiriladi *</label><select id="fPay"><option value="">— tanlang —</option><option value="bank">Hisob raqam (bank)</option><option value="cash">Naqd</option></select></div>
       <div class="f c3"><label for="fNote">Izoh</label><input id="fNote" placeholder="masalan, faktura № 45"></div>
+      <div class="f c3" id="fVzBox" hidden><label>Qaytarish</label><label class="chk"><input type="checkbox" id="fReturn"> ↩ S vozvratom (qaytib kelishi kerak)</label></div>
 
       <div class="c12 lines-box">
         <div class="lines-head"><h2>Mahsulotlar</h2><span class="hint"><span class="req">*</span> nomi va soni majburiy</span></div>
@@ -1713,6 +1716,7 @@ body.side-single .side-h::after{display:none}
       <div class="f"><label for="qFirm">Xaridor firma</label><select id="qFirm"><option value="">Barcha firmalar</option></select></div>
       <div class="f" id="qSiteBox"><label for="qSite">Obyekt</label><select id="qSite"><option value="">Barcha obyektlar</option></select></div>
       <div class="f priv-only"><label for="qBy">Kim yozgan</label><select id="qBy"><option value="">Hamma xodimlar</option></select></div>
+      <div class="f" id="qVzBox" hidden><label for="qVz">Qaytarish</label><select id="qVz"><option value="">Hammasi</option><option value="wait">↩ Qaytmaganlar</option><option value="done">✓ Qaytganlar</option></select></div>
       <div class="f"><label for="qFrom">Sanadan</label><input type="date" id="qFrom"></div>
       <div class="f"><label for="qTo">Sanagacha</label><input type="date" id="qTo"></div>
     </div>
@@ -3563,6 +3567,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
 // ichki hisob, kirim va ombor holati (pastdagi «🔁 ICHKI HISOB» bo'limida ishlatiladi)
 let OTK_OK = null;
+let VZ_OK = null;   // «s vozvratom» ustunlari bazada bormi
 let irows = [], INT_OK = null, ownFirms = [], stockDef = "", purch = [], supPrices = [], supPays = [], INV_OK = null;
 let intType = "place", intEdit = null, intPreset = "month", kirEdit = null, kirPreset = "month";
 const arcSel = new Set();
@@ -3742,6 +3747,7 @@ const fromDb = s => {
     loadAddr: s.load_addr || "", unloadAddr: s.unload_addr || "", product: s.product, qty: Number(s.qty), unit: s.unit || "",
     hasPhoto: !!s.has_photo, created: s.created_at, createdBy: s.created_by, payMethod: s.pay_method || "bank", site: s.site_id || "", quarry: s.quarry_id || "", kovsh: s.kovsh == null ? null : Number(s.kovsh),
     internal: !!s.internal, fromPlace: s.from_place || "", toPlace: s.to_place || "", otkNo: s.otk_no || "", otkDate: s.otk_date || "",
+    withReturn: !!s.with_return, returnedAt: s.returned_at || "",
     price: m && m.price != null ? Number(m.price) : null, total: m ? Number(m.total || 0) : 0 };
 };
 const toDb = (r, withCreated) => {
@@ -3757,6 +3763,8 @@ const toDb = (r, withCreated) => {
   if (typeof INT_OK !== "undefined" && INT_OK && "fromPlace" in r) d.from_place = r.fromPlace || "";
   // OTK raqami va sanasi — faqat yuk xati formasidan berilganda (baza yangilanmagan bo'lsa yuborilmaydi)
   if (OTK_OK !== false && "otkNo" in r) { d.otk_no = String(r.otkNo || "").trim(); d.otk_date = r.otkDate || null; }
+  // s vozvratom: forma faqat belgini yuboradi — «qaytdi» sanasi tahrirlashda o'chib ketmaydi
+  if (VZ_OK && "withReturn" in r) { d.with_return = !!r.withReturn; if (!r.withReturn) d.returned_at = null; else if (r.returnedAt) d.returned_at = r.returnedAt; }
   return d;
 };
 async function fetchAll(table, select, build){
@@ -3778,7 +3786,7 @@ async function reloadAll(silent){
       fetchAll("refs", "*", q => q.order("id")),
       fetchAll("settings", "*", q => q.order("key"))
     ]);
-    { OTK_OK = !sales.length ? OTK_OK !== false : "otk_no" in sales[0]; const all = sales.map(fromDb); if (typeof INT_OK !== "undefined") { INT_OK = !sales.length ? INT_OK !== false : "internal" in sales[0]; irows = all.filter(r => r.internal); } rows = all.filter(r => !r.internal); }
+    { OTK_OK = !sales.length ? OTK_OK !== false : "otk_no" in sales[0]; VZ_OK = !sales.length ? VZ_OK !== false : "with_return" in sales[0]; $("#fVzBox").hidden = $("#qVzBox").hidden = !VZ_OK; const all = sales.map(fromDb); if (typeof INT_OK !== "undefined") { INT_OK = !sales.length ? INT_OK !== false : "internal" in sales[0]; irows = all.filter(r => r.internal); } rows = all.filter(r => !r.internal); }
     // obyektlar ro'yxati (baza hali yangilanmagan bo'lsa — jim o'tkazib yuboriladi)
     try { sites = (await fetchAll("sites", "*", q => q.order("created_at"))).map(x => ({ id: x.id, region: x.region, name: x.name, active: x.active !== false })); SITES_OK = true; }
     catch(e) { sites = []; SITES_OK = false; }
@@ -4160,7 +4168,8 @@ $("#entry").addEventListener("submit", async e => {
     giver: $("#fGiver").value.trim(), receiver: $("#fReceiver").value.trim(), driver: $("#fDriver").value.trim(), phone: $("#fPhone").value.trim(), loadAddr: $("#fLoad").value.trim(), unloadAddr: $("#fUnload").value.trim(), car: $("#fCar").value.trim().toUpperCase(),
     note: $("#fNote").value.trim(), payMethod: $("#fPay").value, batch: old?.batch || newId(),
     ...(SITES_OK ? { site: siteById($("#fSite").value) ? $("#fSite").value : "" } : {}),
-    ...(INT_OK && !$("#fFromBox").hidden ? { fromPlace: $("#fFrom").value } : {})
+    ...(INT_OK && !$("#fFromBox").hidden ? { fromPlace: $("#fFrom").value } : {}),
+    ...(VZ_OK ? { withReturn: $("#fReturn").checked, returnedAt: old?.returnedAt || "" } : {})
   };
   if ("fromPlace" in head) { try { localStorage.setItem(fFromKey(), head.fromPlace || ""); } catch(e) {} }
   setLastSite(head.site);
@@ -4207,6 +4216,7 @@ function startEdit(key){
   $("#fDate").value=r.date||""; $("#fTime").value=r.time||""; timeTouched = true; $("#fFirm").value=r.firm||""; $("#fWaybill").value=r.waybill||"";
   $("#fGiver").value=r.giver||""; $("#fReceiver").value=r.receiver||""; $("#fDriver").value=r.driver||""; $("#fPhone").value=r.phone||""; $("#fCar").value=r.car||""; $("#fNote").value=r.note||""; $("#fSeller").value=r.seller||""; $("#fLoad").value=r.loadAddr||""; $("#fUnload").value=r.unloadAddr||""; $("#fPay").value = r.payMethod || "bank"; pmMark($("#fPay")); autoDriver = ""; fillSiteSel("#fSite", r.site || ""); autoSite = ""; if (typeof fFromFill === "function") fFromFill(r.fromPlace || "");
   $("#fFare").value = fares[r.batch] != null ? fares[r.batch] : "";
+  $("#fReturn").checked = !!r.withReturn;
   $("#lines").innerHTML = ""; items.forEach(it => addLine(it));
   updateBalance();
   $("#formTitle").textContent="Yuk xatini tahrirlash"; $("#saveBtn").textContent="O'zgarishni saqlash"; $("#cancelEdit").hidden=false;
@@ -4229,13 +4239,14 @@ function setPreset(p){
   render();
 }
 $$(".chip[data-p]").forEach(c => c.addEventListener("click", () => setPreset(c.dataset.p)));
-["#q","#qFirm","#qKind","#qBy","#qSite"].forEach(s => $(s).addEventListener("input", render));
+["#q","#qFirm","#qKind","#qBy","#qSite","#qVz"].forEach(s => $(s).addEventListener("input", render));
 ["#qFrom","#qTo"].forEach(s => $(s).addEventListener("input", () => { $$(".chip[data-p]").forEach(c=>c.classList.remove("on")); render(); }));
 
 function filtered(){
   const q = $("#q").value.trim().toLowerCase(), f = $("#qFirm").value, from = $("#qFrom").value, to = $("#qTo").value, kd = $("#qKind").value, by = PRIV() ? $("#qBy").value : "";
-  const sf = SITES_OK ? $("#qSite").value : "";
+  const sf = SITES_OK ? $("#qSite").value : "", vz = $("#qVz").value;
   return rows.filter(r =>
+    (!vz || (r.withReturn && (vz === "done") === !!r.returnedAt)) &&
     (!sf || (sf === "__none" ? !r.site : r.site === sf)) &&
     (!by || r.createdBy === by) &&
     (!kd || (kd === "beton" || kd === "karyer" ? r.kind === kd : r.kind !== "beton" && r.kind !== "karyer")) &&
@@ -4337,7 +4348,7 @@ function render(){
             ${r.unloadAddr ? `<span class="sub">Tushirish: ${esc(r.unloadAddr)}</span>` : ""}
             ${r.seller ? `<span class="sub">Sotuvchi: ${esc(r.seller)}</span>` : ""}
             ${r.loadAddr ? `<span class="sub">Ortish: ${esc(r.loadAddr)}</span>` : ""}
-            ${r.note ? `<span class="note">${esc(r.note)}</span>` : ""}</td>
+            ${r.note ? `<span class="note">${esc(r.note)}</span>` : ""}${vzCell(g)}</td>
         <td>${r.kind === "beton" ? `<span class="pill kind-beton">Beton</span>` : r.kind === "karyer" ? `<span class="pill kind-karyer">⛏ ${esc(typeof qName === "function" ? qName(r.quarry) : "Karyer")}</span>` : ""}${items}${r.hasPhoto ? `<button type="button" class="photo-link" data-photo="${esc(g.key)}">📷 Tasdiqlangan nusxa</button>` : ""}</td>
         <td>${ship}</td>
         <td class="r num nw money">${anyP ? fmt(g.total) : '<span class="dim">—</span>'}</td>
@@ -4355,6 +4366,8 @@ function render(){
 document.addEventListener("click", async e => {
   const t = e.target.closest("button"); if (!t) return;
   if (t.dataset.print) openWaybill(t.dataset.print);
+  else if (t.dataset.vzDone) { t.disabled = true; await vzSet(t.dataset.vzDone, today()); }
+  else if (t.dataset.vzUndo) { if (confirm("«Qaytdi» belgisi olib tashlansinmi?")) await vzSet(t.dataset.vzUndo, ""); }
   else if (t.dataset.edit) startEdit(t.dataset.edit);
   else if (t.dataset.del) { pendingDel = t.dataset.del; render(); }
   else if (t.hasAttribute("data-del-no")) { pendingDel = null; render(); }
@@ -4375,6 +4388,22 @@ document.addEventListener("click", async e => {
   }
   else if (t.dataset.firm !== undefined) { $("#qFirm").value = t.dataset.firm; render(); }
 });
+
+/* ---------- ↩ S vozvratom: qaytib kelishi kerak bo'lgan yuk xatlari ---------- */
+function vzCell(g){
+  const r = g.head; if (!VZ_OK || !r.withReturn) return "";
+  const can = !VIEWING();
+  return r.returnedAt
+    ? `<div class="vz"><span class="pill ok">✓ Qaytdi ${r.returnedAt.split("-").reverse().join(".")}</span>${can ? `<button type="button" class="ghost sm dir-no" data-vz-undo="${esc(g.key)}">Bekor qilish</button>` : ""}</div>`
+    : `<div class="vz"><span class="pill warn">↩ S vozvratom — qaytmagan</span>${can ? `<button type="button" class="sm dir-no" data-vz-done="${esc(g.key)}">Qaytdi</button>` : ""}</div>`;
+}
+async function vzSet(key, date){
+  const items = groupItems(key); if (!items.length) return;
+  const { data, error } = await sb.from("sales").update({ returned_at: date || null }).in("id", items.map(x => x.id)).select("id");
+  if (error || !data?.length) { toast("Saqlab bo'lmadi" + (error ? ": " + error.message : " — ruxsat yo'q")); return; }
+  const done = new Set(data.map(x => x.id)); rows.forEach(x => { if (done.has(x.id)) x.returnedAt = date; });
+  render(); toast(date ? "Qaytdi deb belgilandi" : "«Qaytdi» belgisi olib tashlandi");
+}
 
 /* ---------- Sana va vaqt: «09» oktyabr, 2026-yil, soat 14:35 ---------- */
 const OYLAR = ["yanvar","fevral","mart","aprel","may","iyun","iyul","avgust","sentyabr","oktyabr","noyabr","dekabr"];
@@ -4452,7 +4481,7 @@ function waybillSheet(key){
       </header>`;
     }
     h += `<div class="wb-titlebar"><div class="wb-tline"><div class="wb-title">${h0.internal ? "ICHKI YUK XATI" : "YUK XATI"}</div>${wbNo.length ? `<div class="wb-tno"><span>№</span>${j(wbNo)}</div>` : ""}</div>
-      ${when ? `<div class="wb-sub"><span>Sana: <b>${when}</b></span></div>` : ""}</div>`;
+      ${when ? `<div class="wb-sub"><span>Sana: <b>${when}</b></span></div>` : ""}${h0.withReturn ? `<div class="wb-vz">S VOZVRATOM</div>` : ""}</div>`;
 
     const rows = [];
     const row = (lbl, val) => { if (val) rows.push(`<tr><th>${lbl}:</th><td>${val}</td></tr>`); };
