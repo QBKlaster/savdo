@@ -86,6 +86,7 @@ button.wb:hover{background:var(--accent);color:var(--accent-ink)}
 .items .otk{display:block;font-size:12px;color:var(--muted)}
 .wb-otk{font-size:calc(10pt*var(--g-qty,var(--k)));font-weight:400;margin-top:.6mm}
 .line input{background:var(--surface)}
+.line .l-ret{grid-column:1/-1;margin-top:-4px}.line .l-ret label{display:inline-flex!important}
 .line + .line label{display:none}
 .l-sum{text-align:right;padding-bottom:9px;font-size:14px;color:var(--muted)}
 .l-del{font-size:20px;line-height:1;padding:6px 8px;margin-bottom:2px}
@@ -234,8 +235,8 @@ button.sm.danger:hover{background:color-mix(in srgb,var(--danger) 10%,transparen
 .wb-slogan{font-size:calc(9pt*var(--g-head,1));color:#333;margin-top:.5mm}
 .wb-contacts{display:flex;flex-wrap:wrap;gap:.5mm 5mm;font-size:calc(9pt*var(--g-head,1));color:#222;margin-top:1mm}
 .wb-titlebar{text-align:center;padding-top:1mm}
-.wb-vz{display:inline-block;margin-top:1.5mm;border:2px solid #111;color:#111;padding:.6mm 4mm;font-size:calc(11pt*var(--g-req,1));font-weight:700;letter-spacing:.12em}
-.vz{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:5px}
+.wb-vz{display:inline-block;margin-top:.8mm;border:1.5px solid #111;color:#111;padding:.2mm 2mm;font-size:calc(8.5pt*var(--g-req,1));font-weight:700}
+.vz{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:3px}
 .wb-tline{display:flex;justify-content:center;align-items:baseline;flex-wrap:wrap;gap:2mm 6mm}
 .wb-title{font-size:calc(18pt*var(--g-title,var(--r)));font-weight:700;letter-spacing:.2em;line-height:1}
 .wb-tno{font-size:calc(18pt*var(--g-title,var(--r)));font-weight:700;line-height:1;white-space:nowrap}
@@ -1230,7 +1231,6 @@ body.side-single .side-h::after{display:none}
       <div class="f c3 money priv-only"><label for="fFare">Haydovchi yo'lkirasi, so'm <span style="font-weight:400;opacity:.7">— ixtiyoriy</span></label><input id="fFare" class="num" inputmode="decimal" placeholder="yetkazish bizdan bo'lsa"></div>
       <div class="f c3"><label for="fPay">Qaysi hisobdan ayiriladi *</label><select id="fPay"><option value="">— tanlang —</option><option value="bank">Hisob raqam (bank)</option><option value="cash">Naqd</option></select></div>
       <div class="f c3"><label for="fNote">Izoh</label><input id="fNote" placeholder="masalan, faktura № 45"></div>
-      <div class="f c3" id="fVzBox" hidden><label>Qaytarish</label><label class="chk"><input type="checkbox" id="fReturn"> ↩ S vozvratom (qaytib kelishi kerak)</label></div>
 
       <div class="c12 lines-box">
         <div class="lines-head"><h2>Mahsulotlar</h2><span class="hint"><span class="req">*</span> nomi va soni majburiy</span></div>
@@ -3764,7 +3764,7 @@ const toDb = (r, withCreated) => {
   // OTK raqami va sanasi — faqat yuk xati formasidan berilganda (baza yangilanmagan bo'lsa yuborilmaydi)
   if (OTK_OK !== false && "otkNo" in r) { d.otk_no = String(r.otkNo || "").trim(); d.otk_date = r.otkDate || null; }
   // s vozvratom: forma faqat belgini yuboradi — «qaytdi» sanasi tahrirlashda o'chib ketmaydi
-  if (VZ_OK && "withReturn" in r) { d.with_return = !!r.withReturn; if (!r.withReturn) d.returned_at = null; else if (r.returnedAt) d.returned_at = r.returnedAt; }
+  if (VZ_OK && "withReturn" in r) { d.with_return = !!r.withReturn; if ("returnedAt" in r || !r.withReturn) d.returned_at = r.withReturn ? r.returnedAt || null : null; }
   return d;
 };
 async function fetchAll(table, select, build){
@@ -3786,7 +3786,7 @@ async function reloadAll(silent){
       fetchAll("refs", "*", q => q.order("id")),
       fetchAll("settings", "*", q => q.order("key"))
     ]);
-    { OTK_OK = !sales.length ? OTK_OK !== false : "otk_no" in sales[0]; VZ_OK = !sales.length ? VZ_OK !== false : "with_return" in sales[0]; $("#fVzBox").hidden = $("#qVzBox").hidden = !VZ_OK; const all = sales.map(fromDb); if (typeof INT_OK !== "undefined") { INT_OK = !sales.length ? INT_OK !== false : "internal" in sales[0]; irows = all.filter(r => r.internal); } rows = all.filter(r => !r.internal); }
+    { OTK_OK = !sales.length ? OTK_OK !== false : "otk_no" in sales[0]; VZ_OK = !sales.length ? VZ_OK !== false : "with_return" in sales[0]; $("#qVzBox").hidden = !VZ_OK; const all = sales.map(fromDb); if (typeof INT_OK !== "undefined") { INT_OK = !sales.length ? INT_OK !== false : "internal" in sales[0]; irows = all.filter(r => r.internal); } rows = all.filter(r => !r.internal); }
     // obyektlar ro'yxati (baza hali yangilanmagan bo'lsa — jim o'tkazib yuboriladi)
     try { sites = (await fetchAll("sites", "*", q => q.order("created_at"))).map(x => ({ id: x.id, region: x.region, name: x.name, active: x.active !== false })); SITES_OK = true; }
     catch(e) { sites = []; SITES_OK = false; }
@@ -4003,7 +4003,9 @@ function addLine(d = {}, focus){
     <div class="f l-otkd"><label for="ld${n}">OTK sanasi</label><input id="ld${n}" class="lp-otkd" type="date"></div>
     <div class="f l-price money"><label for="lc${n}">Narxi, so'm</label><input id="lc${n}" class="lp-price num" inputmode="decimal" placeholder="ixtiyoriy"></div>
     <div class="l-sum num money" aria-label="Satr summasi"></div>
-    <button type="button" class="ghost danger l-del" aria-label="Satrni olib tashlash">×</button>`;
+    <button type="button" class="ghost danger l-del" aria-label="Satrni olib tashlash">×</button>
+    <div class="l-ret"><label class="chk"><input type="checkbox" class="lp-ret"> ↩ Qaytadigan mahsulot (s vozvratom)</label></div>`;
+  el.querySelector(".lp-ret").checked = !!d.withReturn; el.dataset.returned = d.returnedAt || "";
   el.querySelector(".lp-name").value = d.product || "";
   el.querySelector(".lp-qty").value = d.qty ?? "";
   el.querySelector(".lp-unit").value = d.unit || "";
@@ -4052,7 +4054,8 @@ function readLines(){
     const pr = l.querySelector(".lp-price").value.trim();
     return { el: l, product: l.querySelector(".lp-name").value.trim(), qtyRaw: l.querySelector(".lp-qty").value.trim(),
              qty: parseNum(l.querySelector(".lp-qty").value), unit: l.querySelector(".lp-unit").value.trim(),
-             price: pr ? parseNum(pr) : null, otkNo: l.querySelector(".lp-otk").value.trim(), otkDate: l.querySelector(".lp-otkd").value };
+             price: pr ? parseNum(pr) : null, otkNo: l.querySelector(".lp-otk").value.trim(), otkDate: l.querySelector(".lp-otkd").value,
+             withReturn: l.querySelector(".lp-ret").checked, returnedAt: l.dataset.returned || "" };
   });
 }
 function calcTotal(){
@@ -4168,8 +4171,7 @@ $("#entry").addEventListener("submit", async e => {
     giver: $("#fGiver").value.trim(), receiver: $("#fReceiver").value.trim(), driver: $("#fDriver").value.trim(), phone: $("#fPhone").value.trim(), loadAddr: $("#fLoad").value.trim(), unloadAddr: $("#fUnload").value.trim(), car: $("#fCar").value.trim().toUpperCase(),
     note: $("#fNote").value.trim(), payMethod: $("#fPay").value, batch: old?.batch || newId(),
     ...(SITES_OK ? { site: siteById($("#fSite").value) ? $("#fSite").value : "" } : {}),
-    ...(INT_OK && !$("#fFromBox").hidden ? { fromPlace: $("#fFrom").value } : {}),
-    ...(VZ_OK ? { withReturn: $("#fReturn").checked, returnedAt: old?.returnedAt || "" } : {})
+    ...(INT_OK && !$("#fFromBox").hidden ? { fromPlace: $("#fFrom").value } : {})
   };
   if ("fromPlace" in head) { try { localStorage.setItem(fFromKey(), head.fromPlace || ""); } catch(e) {} }
   setLastSite(head.site);
@@ -4179,7 +4181,7 @@ $("#entry").addEventListener("submit", async e => {
     const base = old?.created ? Date.parse(old.created) || now : now;
     for (let i = 0; i < lines.length; i++){
       const l = lines[i];
-      const r = { ...head, product: l.product, qty: l.qty, unit: l.unit, price: l.price, otkNo: l.otkNo, otkDate: l.otkDate,
+      const r = { ...head, product: l.product, qty: l.qty, unit: l.unit, price: l.price, otkNo: l.otkNo, otkDate: l.otkDate, withReturn: l.withReturn, returnedAt: l.returnedAt,
                   total: l.price === null ? 0 : Math.round(l.qty*l.price*100)/100,
                   created: new Date(base + i).toISOString() };
       if (oldItems[i]) { await updateRow(oldItems[i].id, r); ids.push(oldItems[i].id); }
@@ -4216,7 +4218,6 @@ function startEdit(key){
   $("#fDate").value=r.date||""; $("#fTime").value=r.time||""; timeTouched = true; $("#fFirm").value=r.firm||""; $("#fWaybill").value=r.waybill||"";
   $("#fGiver").value=r.giver||""; $("#fReceiver").value=r.receiver||""; $("#fDriver").value=r.driver||""; $("#fPhone").value=r.phone||""; $("#fCar").value=r.car||""; $("#fNote").value=r.note||""; $("#fSeller").value=r.seller||""; $("#fLoad").value=r.loadAddr||""; $("#fUnload").value=r.unloadAddr||""; $("#fPay").value = r.payMethod || "bank"; pmMark($("#fPay")); autoDriver = ""; fillSiteSel("#fSite", r.site || ""); autoSite = ""; if (typeof fFromFill === "function") fFromFill(r.fromPlace || "");
   $("#fFare").value = fares[r.batch] != null ? fares[r.batch] : "";
-  $("#fReturn").checked = !!r.withReturn;
   $("#lines").innerHTML = ""; items.forEach(it => addLine(it));
   updateBalance();
   $("#formTitle").textContent="Yuk xatini tahrirlash"; $("#saveBtn").textContent="O'zgarishni saqlash"; $("#cancelEdit").hidden=false;
@@ -4336,7 +4337,7 @@ function render(){
         r.car ? `<span class="ship num">${esc(r.car)}</span>` : "",
         PRIV() && fares[r.batch] ? `<span class="ship money fare">Yo'lkira: <b class="num">${fmt(fares[r.batch])}</b> so'm</span>` : ""
       ].join("") || `<span class="dim">—</span>`;
-      const items = `<ul class="items">${g.items.map(it=>`<li><span>${esc(it.product)}${otkText(it) ? `<small class="otk">OTK ${esc(otkText(it))}</small>` : ""}</span><span class="q num">${fmt(it.qty)}${it.unit?" "+esc(it.unit):""}${hasPrice(it) && M() ? ` × ${fmt(it.price)}` : ""}</span></li>`).join("")}</ul>`;
+      const items = `<ul class="items">${g.items.map(it=>`<li><span>${esc(it.product)}${otkText(it) ? `<small class="otk">OTK ${esc(otkText(it))}</small>` : ""}${vzCell(it)}</span><span class="q num">${fmt(it.qty)}${it.unit?" "+esc(it.unit):""}${hasPrice(it) && M() ? ` × ${fmt(it.price)}` : ""}</span></li>`).join("")}</ul>`;
       const anyP = g.items.some(hasPrice);
       const act = pendingDel===g.key
         ? `<div class="acts"><span class="hint">O'chirilsinmi?</span><button class="danger-solid sm" data-del-yes="${esc(g.key)}">Ha, o'chir</button><button class="sm" data-del-no>Yo'q</button></div>`
@@ -4348,7 +4349,7 @@ function render(){
             ${r.unloadAddr ? `<span class="sub">Tushirish: ${esc(r.unloadAddr)}</span>` : ""}
             ${r.seller ? `<span class="sub">Sotuvchi: ${esc(r.seller)}</span>` : ""}
             ${r.loadAddr ? `<span class="sub">Ortish: ${esc(r.loadAddr)}</span>` : ""}
-            ${r.note ? `<span class="note">${esc(r.note)}</span>` : ""}${vzCell(g)}</td>
+            ${r.note ? `<span class="note">${esc(r.note)}</span>` : ""}</td>
         <td>${r.kind === "beton" ? `<span class="pill kind-beton">Beton</span>` : r.kind === "karyer" ? `<span class="pill kind-karyer">⛏ ${esc(typeof qName === "function" ? qName(r.quarry) : "Karyer")}</span>` : ""}${items}${r.hasPhoto ? `<button type="button" class="photo-link" data-photo="${esc(g.key)}">📷 Tasdiqlangan nusxa</button>` : ""}</td>
         <td>${ship}</td>
         <td class="r num nw money">${anyP ? fmt(g.total) : '<span class="dim">—</span>'}</td>
@@ -4390,19 +4391,18 @@ document.addEventListener("click", async e => {
 });
 
 /* ---------- ↩ S vozvratom: qaytib kelishi kerak bo'lgan yuk xatlari ---------- */
-function vzCell(g){
-  const r = g.head; if (!VZ_OK || !r.withReturn) return "";
+function vzCell(r){
+  if (!VZ_OK || !r.withReturn) return "";
   const can = !VIEWING();
   return r.returnedAt
-    ? `<div class="vz"><span class="pill ok">✓ Qaytdi ${r.returnedAt.split("-").reverse().join(".")}</span>${can ? `<button type="button" class="ghost sm dir-no" data-vz-undo="${esc(g.key)}">Bekor qilish</button>` : ""}</div>`
-    : `<div class="vz"><span class="pill warn">↩ S vozvratom — qaytmagan</span>${can ? `<button type="button" class="sm dir-no" data-vz-done="${esc(g.key)}">Qaytdi</button>` : ""}</div>`;
+    ? `<span class="vz"><span class="pill ok">✓ Qaytdi ${r.returnedAt.split("-").reverse().join(".")}</span>${can ? `<button type="button" class="ghost sm dir-no" data-vz-undo="${esc(String(r.id))}">Bekor qilish</button>` : ""}</span>`
+    : `<span class="vz"><span class="pill warn">↩ qaytmagan</span>${can ? `<button type="button" class="sm dir-no" data-vz-done="${esc(String(r.id))}">Qaytdi</button>` : ""}</span>`;
 }
-async function vzSet(key, date){
-  const items = groupItems(key); if (!items.length) return;
-  const { data, error } = await sb.from("sales").update({ returned_at: date || null }).in("id", items.map(x => x.id)).select("id");
+async function vzSet(id, date){
+  const row = rows.find(x => String(x.id) === id); if (!row) return;
+  const { data, error } = await sb.from("sales").update({ returned_at: date || null }).eq("id", row.id).select("id");
   if (error || !data?.length) { toast("Saqlab bo'lmadi" + (error ? ": " + error.message : " — ruxsat yo'q")); return; }
-  const done = new Set(data.map(x => x.id)); rows.forEach(x => { if (done.has(x.id)) x.returnedAt = date; });
-  render(); toast(date ? "Qaytdi deb belgilandi" : "«Qaytdi» belgisi olib tashlandi");
+  row.returnedAt = date; render(); toast(`${row.product}: ${date ? "qaytdi deb belgilandi" : "«Qaytdi» belgisi olib tashlandi"}`);
 }
 
 /* ---------- Sana va vaqt: «09» oktyabr, 2026-yil, soat 14:35 ---------- */
@@ -4481,7 +4481,7 @@ function waybillSheet(key){
       </header>`;
     }
     h += `<div class="wb-titlebar"><div class="wb-tline"><div class="wb-title">${h0.internal ? "ICHKI YUK XATI" : "YUK XATI"}</div>${wbNo.length ? `<div class="wb-tno"><span>№</span>${j(wbNo)}</div>` : ""}</div>
-      ${when ? `<div class="wb-sub"><span>Sana: <b>${when}</b></span></div>` : ""}${h0.withReturn ? `<div class="wb-vz">S VOZVRATOM</div>` : ""}</div>`;
+      ${when ? `<div class="wb-sub"><span>Sana: <b>${when}</b></span></div>` : ""}</div>`;
 
     const rows = [];
     const row = (lbl, val) => { if (val) rows.push(`<tr><th>${lbl}:</th><td>${val}</td></tr>`); };
@@ -4494,7 +4494,7 @@ function waybillSheet(key){
     if (rows.length) h += `<table class="wb-req"><tbody>${rows.join("")}</tbody></table>`;
 
     h += `<table class="wb-table"><thead><tr><th class="c">№</th><th>Mahsulot nomi</th><th class="r">Miqdori</th></tr></thead><tbody>`;
-    items.forEach((r, i) => { h += `<tr><td class="c">${i + 1}</td><td>${esc(r.product)}${otkText(r) ? `<div class="wb-otk">OTK ${esc(otkText(r))}</div>` : ""}</td><td class="r"><b>${fmt(r.qty)}</b>${r.unit ? ` <small>${esc(r.unit)}</small>` : ""}</td></tr>`; });
+    items.forEach((r, i) => { h += `<tr><td class="c">${i + 1}</td><td>${esc(r.product)}${otkText(r) ? `<div class="wb-otk">OTK ${esc(otkText(r))}</div>` : ""}${r.withReturn ? `<div class="wb-vz">↩ QAYTARILADI (S VOZVRATOM)</div>` : ""}</td><td class="r"><b>${fmt(r.qty)}</b>${r.unit ? ` <small>${esc(r.unit)}</small>` : ""}</td></tr>`; });
     h += `</tbody></table>`;
     if (notes.length) h += `<div class="wb-note"><span>Izoh:</span> ${notes.map(esc).join("; ")}</div>`;
 
